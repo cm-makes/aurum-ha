@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.17.1] - 2026-12-17
+
+Fixes from a code review of 1.17.0.
+
+### Fixed
+- **A deadline earlier than the time you switch on *Must run today* now means the next day.** A dishwasher armed at 21:00 with "ready by 07:00" counted as already late and started on grid at once. The deadline is now the first time of day after *Must run today* was switched on, so that dishwasher runs on cheap or solar power if it can and starts on grid only in time for 07:00 the next morning. A deadline that really passes while *Must run today* is on (armed in the morning, plug offline at 13:00) still starts the device late, as before. The arm time survives a restart.
+- ***Must run today* switches kept their settings across restarts.** A cleanup at every start of AURUM misread the switch's ID and removed it from the entity registry, and Home Assistant created it again right away. The switch's state was kept, but a name, area or hidden/disabled setting you gave it was lost on each restart and reload.
+- **The *Manual override*, *Must run today* and *Disable* switches can no longer get stuck as unavailable.** Turned on right after a failed AURUM update, a switch could show *unavailable* until you toggled it again, and AURUM then treated an override as off and kept switching the device. These switches are your own input and are now always available.
+
+### Changed
+- **The three switches of each device are now listed on the AURUM device page**, with the other AURUM entities.
+- **Switch names follow your Home Assistant language** (English or German): *Manual override* / *Manuell übersteuern*, *Must run today* / *Muss heute*, *Disable* / *Deaktivieren*. Only the names change; the entity IDs (`switch.aurum_<device>_override`, `_muss_heute`, `_disable`) stay the same, so automations keep working.
+
 ## [1.17.0] - 2026-11-16
 
 Better control: a second machine no longer starts on the surplus a program still needs for its first heating, priority holds while a device waits, day/night tariffs via a Schedule helper, a thermostat band for the run condition, and a repair issue for configured entities that no longer exist.

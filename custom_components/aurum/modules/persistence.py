@@ -21,6 +21,9 @@ _DATETIME_FIELDS = (
     # The run whose expected peak was measured: a restart during the
     # program must not bring its start reserve back.
     "sd_peak_run",
+    # When muss_heute was armed: the deadline is the first HH:MM after it.
+    # Without it, a restart re-anchored the deadline to the restart time.
+    "_mh_since",
 )
 
 # Fields that are simple values (save/restore as-is)

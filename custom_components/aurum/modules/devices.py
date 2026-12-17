@@ -290,6 +290,7 @@ class DeviceManager:
             # switched on. Only runtime after that counts towards the job.
             "_mh_runtime_base": 0,
             "_mh_prev": None,      # last seen muss_heute state (edge detect)
+            "_mh_since": None,     # when muss_heute was armed (deadline anchor)
 
             # Daily-reset hour for the runtime/energy counters (0-23).
             # 0 = midnight (default). See const.CONF_DEV_DAY_START_HOUR.
@@ -561,6 +562,12 @@ class DeviceManager:
         program_started = False
 
         for dev in self.devices:
+            # When muss_heute was armed: the deadline means the first
+            # HH:MM after that moment, so "by 07:00" armed at 21:00 is
+            # tomorrow morning, not a missed deadline (all device types).
+            # Tracked even while the plug is offline: the arm time is the
+            # user's, not the device's.
+            self._track_deadline_anchor(dev, now)
             switch = self._switch_state(dev)
             if switch is None:
                 # Switch unavailable or missing (plug offline, integration
@@ -1070,6 +1077,33 @@ class DeviceManager:
             dev["_mh_runtime_base"] = dev["runtime_today_s"]
         dev["_mh_prev"] = mh_on
         return mh_on
+
+    def _track_deadline_anchor(self, dev, now):
+        """Remember when muss_heute was armed (None while it is off).
+
+        The first observation after a restart without a saved value
+        counts as the arm time.
+        """
+        if self._is_muss_heute(dev):
+            if not dev.get("_mh_since"):
+                dev["_mh_since"] = now
+        else:
+            dev["_mh_since"] = None
+
+    def _deadline_due(self, dev, now, hour, minute):
+        """The deadline the current muss_heute job is due by.
+
+        The first HH:MM after the moment muss_heute was armed. Before
+        1.17.1 it was always today's HH:MM, so a dishwasher armed at
+        21:00 with "ready by 07:00" counted as late and started on grid
+        at once.
+        """
+        anchor = dev.get("_mh_since") or now
+        due = anchor.replace(hour=hour, minute=minute, second=0,
+                             microsecond=0)
+        if due <= anchor:
+            due += timedelta(days=1)
+        return due
 
     def _muss_heute_job_runtime_s(self, dev):
         """Runtime counted towards the current muss_heute job."""
@@ -2190,9 +2224,8 @@ class DeviceManager:
             deadline_hour = int(parts[0])
             deadline_min = int(parts[1]) if len(parts) > 1 else 0
 
-            deadline_today = now.replace(
-                hour=deadline_hour, minute=deadline_min,
-                second=0, microsecond=0)
+            deadline_today = self._deadline_due(
+                dev, now, deadline_hour, deadline_min)
 
             if now >= deadline_today:
                 # Deadline already passed but device not yet started:
@@ -2380,6 +2413,8 @@ class DeviceManager:
         # AURUM switched it off itself: record that, so a re-arm before the
         # next device cycle is still seen as a new job (OFF→ON edge).
         dev["_mh_prev"] = False
+        # A re-arm before the next cycle is a new job with its own deadline.
+        dev["_mh_since"] = None
         # 1. Reset native switch
         try:
             native_id = muss_heute_entity_id(slug)

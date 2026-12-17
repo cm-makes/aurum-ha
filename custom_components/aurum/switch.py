@@ -1,7 +1,7 @@
 """
 AURUM – Switch Platform
 ========================
-Auto-creates a Manual Override, a 'Must Run Today' and a Disable switch
+Auto-creates a Manual override, a Must run today and a Disable switch
 per configured device. All switches are persistent via RestoreEntity.
 
 Entity IDs are deterministic:
@@ -22,8 +22,23 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
+from .sensor import _hub_device_info
 
 _LOGGER = logging.getLogger(__name__)
+
+# Switch names in the HA UI language (English fallback). The entity_ids
+# stay fixed, so a language change only renames what the user sees.
+_SWITCH_NAMES = {
+    "override": {"en": "Manual override", "de": "Manuell übersteuern"},
+    "muss_heute": {"en": "Must run today", "de": "Muss heute"},
+    "disable": {"en": "Disable", "de": "Deaktivieren"},
+}
+
+
+def _switch_name(suffix: str, lang: str) -> str:
+    """Localized switch name; English for any language without one."""
+    names = _SWITCH_NAMES[suffix]
+    return names.get((lang or "en").split("-")[0], names["en"])
 
 
 async def async_setup_entry(
@@ -33,13 +48,15 @@ async def async_setup_entry(
 ) -> None:
     """Set up AURUM override switches for each configured device."""
     coordinator = hass.data[DOMAIN][config_entry.entry_id]["coordinator"]
+    entry_id = config_entry.entry_id
     entities: list = []
     for dev in coordinator.devices.devices:
         slug = dev["slug"]
         name = dev["name"]
-        entities.append(AurumManualOverrideSwitch(coordinator, slug, name))
-        entities.append(AurumMussHeuteSwitch(coordinator, slug, name))
-        entities.append(AurumDisableSwitch(coordinator, slug, name))
+        entities.append(
+            AurumManualOverrideSwitch(coordinator, slug, name, entry_id))
+        entities.append(AurumMussHeuteSwitch(coordinator, slug, name, entry_id))
+        entities.append(AurumDisableSwitch(coordinator, slug, name, entry_id))
     async_add_entities(entities)
 
 
@@ -53,17 +70,20 @@ class _AurumBaseSwitch(CoordinatorEntity, RestoreEntity, SwitchEntity):
     _attr_should_poll = False
 
     def __init__(self, coordinator, slug: str, device_name: str,
-                 suffix: str, friendly_suffix: str,
-                 icon: str) -> None:
+                 suffix: str, icon: str, entry_id: str | None = None) -> None:
         """Initialize switch."""
         super().__init__(coordinator)
         self._slug = slug
         self._device_name = device_name
         self._attr_is_on = False
         self._attr_unique_id = f"aurum_{slug}_{suffix}"
-        self._attr_name = f"{device_name} – {friendly_suffix}"
+        lang = getattr(getattr(coordinator, "devices", None), "lang", "en")
+        self._attr_name = f"{device_name} – {_switch_name(suffix, lang)}"
         self._attr_icon = icon
         self._attr_entity_category = EntityCategory.CONFIG
+        # Listed on the AURUM device page next to the other entities.
+        if entry_id is not None:
+            self._attr_device_info = _hub_device_info(entry_id)
         # Force deterministic entity_id so devices.py can derive it
         self.entity_id = f"switch.aurum_{slug}_{suffix}"
 
@@ -80,6 +100,18 @@ class _AurumBaseSwitch(CoordinatorEntity, RestoreEntity, SwitchEntity):
             )
         # Always write state so HA sees the correct value immediately
         self.async_write_ha_state()
+
+    @property
+    def available(self) -> bool:
+        """Always available: the state is the user's own input.
+
+        CoordinatorEntity ties availability to the last refresh. A switch
+        turned on right after a failed refresh was written as
+        'unavailable', and no later refresh rewrote it (the update hook
+        below is a no-op), so AURUM read an override as OFF and kept
+        controlling the device.
+        """
+        return True
 
     def _handle_coordinator_update(self) -> None:
         """No-op: switch state is self-managed, not derived from coordinator."""
@@ -106,15 +138,16 @@ class AurumManualOverrideSwitch(_AurumBaseSwitch):
     The device can then be controlled manually via its own switch.
     """
 
-    def __init__(self, coordinator, slug: str, device_name: str) -> None:
+    def __init__(self, coordinator, slug: str, device_name: str,
+                 entry_id: str | None = None) -> None:
         """Initialize manual override switch."""
         super().__init__(
             coordinator=coordinator,
             slug=slug,
             device_name=device_name,
             suffix="override",
-            friendly_suffix="Manual Override",
             icon="mdi:account-lock-open",
+            entry_id=entry_id,
         )
 
 
@@ -133,15 +166,16 @@ class AurumMussHeuteSwitch(_AurumBaseSwitch):
     DeviceManager._reset_muss_heute via hass.services.call).
     """
 
-    def __init__(self, coordinator, slug: str, device_name: str) -> None:
+    def __init__(self, coordinator, slug: str, device_name: str,
+                 entry_id: str | None = None) -> None:
         """Initialize must-run-today switch."""
         super().__init__(
             coordinator=coordinator,
             slug=slug,
             device_name=device_name,
             suffix="muss_heute",
-            friendly_suffix="Muss heute",
             icon="mdi:calendar-check",
+            entry_id=entry_id,
         )
 
 
@@ -157,13 +191,14 @@ class AurumDisableSwitch(_AurumBaseSwitch):
     device out of automation temporarily without deleting its config.
     """
 
-    def __init__(self, coordinator, slug: str, device_name: str) -> None:
+    def __init__(self, coordinator, slug: str, device_name: str,
+                 entry_id: str | None = None) -> None:
         """Initialize disable switch."""
         super().__init__(
             coordinator=coordinator,
             slug=slug,
             device_name=device_name,
             suffix="disable",
-            friendly_suffix="Disable",
             icon="mdi:power-off",
+            entry_id=entry_id,
         )
