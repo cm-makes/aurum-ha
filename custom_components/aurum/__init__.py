@@ -98,6 +98,28 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
     await hass.config_entries.async_reload(entry.entry_id)
 
 
+# Per-device switch unique_ids are aurum_{slug}_{suffix} (switch.py).
+_SWITCH_SUFFIXES = ("override", "muss_heute", "disable")
+
+
+def _switch_slug(unique_id: str) -> str | None:
+    """Device slug of an AURUM switch unique_id, None for anything else.
+
+    Matched against the known suffixes: splitting at the last "_" turned
+    aurum_pool_muss_heute into slug "pool_muss", so every "Must run
+    today" switch was removed from the registry on each setup (losing
+    its name, area and hidden/disabled settings).
+    """
+    if not unique_id.startswith("aurum_"):
+        return None
+    for suffix in _SWITCH_SUFFIXES:
+        tail = f"_{suffix}"
+        if unique_id.endswith(tail):
+            slug = unique_id[len("aurum_"):-len(tail)]
+            return slug or None
+    return None
+
+
 async def _async_cleanup_orphaned_entities(
         hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Remove entity registry entries for devices no longer in config.
@@ -114,19 +136,9 @@ async def _async_cleanup_orphaned_entities(
 
     removed = 0
     for entity_entry in entries:
-        uid = entity_entry.unique_id or ""
-        # AURUM device entity unique_ids follow the pattern:
-        #   aurum_{slug}_{sensor_type}   (sensor / binary_sensor / number)
-        #   aurum_{slug}_override        (switch)
-        #   aurum_{slug}_muss_heute      (switch)
-        if not uid.startswith("aurum_"):
+        entity_slug = _switch_slug(entity_entry.unique_id or "")
+        if entity_slug is None:
             continue
-        # Extract slug: second segment of underscore-split uid
-        parts = uid.split("_")           # ["aurum", slug_part1, ..., type]
-        if len(parts) < 3:
-            continue
-        # Slug is everything between "aurum_" and the last segment
-        entity_slug = "_".join(parts[1:-1])
         if entity_slug not in active_slugs:
             _LOGGER.info(
                 "AURUM: removing orphaned entity %s (slug '%s' not in config)",

@@ -50,7 +50,16 @@ sys.modules["homeassistant.helpers.device_registry"].DeviceInfo = dict
 
 huc = sys.modules["homeassistant.helpers.update_coordinator"]
 huc.DataUpdateCoordinator = type("DataUpdateCoordinator", (), {})
-huc.CoordinatorEntity = type("CoordinatorEntity", (), {})
+
+
+class _CoordinatorEntity:
+    """Minimal CoordinatorEntity: keeps the coordinator, like HA's."""
+
+    def __init__(self, coordinator=None, *args, **kwargs):
+        self.coordinator = coordinator
+
+
+huc.CoordinatorEntity = _CoordinatorEntity
 huc.UpdateFailed = type("UpdateFailed", (Exception,), {})
 
 # Add the repo root so ``custom_components.aurum...`` imports resolve.
