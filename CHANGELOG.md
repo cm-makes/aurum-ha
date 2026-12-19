@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-19
+
+Two small everyday features: a *finished* message that waits until the machine is really off, and an optional power watch for devices that don't start. Plus a repair issue when the system clock and Home Assistant's time zone disagree.
+
+### Added
+- **Off power for the *finished* push** (new device setting, startup detection with a power sensor). Dishwashers keep drying for 13–39 minutes at about 3 W after their last heating. That is below the *Finish threshold*, so AURUM reported *finished* while the machine was still drying. With an off power above 0 (for example 1 W), the program still ends at the usual time (*Must run today* resets, the next program can be detected), but the *finished* message waits until the power has stayed below the off power for 20 seconds and then reports the runtime up to that moment. It is sent after 60 minutes at the latest, and right away when the next program starts. A missing reading does not count as off. A held-back message survives a restart. The default 0 keeps the previous behaviour.
+- **Power watch** (new device setting, off by default). For devices with a power sensor and without startup detection: when AURUM has switched the device on and it doesn't reach a quarter of its *Nominal power* within 3 minutes, you get a message and AURUM switches it off once and on again (after *Min off time*, if it is still wanted). If it still draws no power, a second message asks you to check the device. A device that has drawn power once counts as started, so a thermostat cutting it to 0 W later is not a fault. Devices switched on by you or under *Manual override* are not watched. The device sensor shows the result in its `power_watch` attribute (`checking`, `ok`, `no_power`).
+- **Repair issue when the system time differs from Home Assistant's time zone.** AURUM's deadlines, cheap periods and daily reset read the system clock. In a container without a time zone (Docker without `TZ`) that clock runs on UTC, and every time of day was off by an hour or more without any hint. A difference of 5 minutes or more now raises a repair issue that says by how much; it clears itself once both clocks agree.
+
 ## [1.17.1] - 2026-12-17
 
 Fixes from a code review of 1.17.0.

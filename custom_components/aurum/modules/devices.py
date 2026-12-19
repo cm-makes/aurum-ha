@@ -107,6 +107,23 @@ _NOTIFY_STRINGS = {
         "en": "⚡ {victims} off → room for {name}",
         "de": "⚡ {victims} aus → Platz für {name}",
     },
+    "power_watch_retry": {
+        "en": ("⚠️ {name} draws no power: on since {since} ({minutes} min), "
+               "{power} W instead of at least {threshold} W. AURUM switches "
+               "it off once and on again if it is still wanted."),
+        "de": ("⚠️ {name} zieht keinen Strom: seit {since} an ({minutes} "
+               "min), {power} W statt mindestens {threshold} W. AURUM "
+               "schaltet einmal aus und wieder ein, wenn es weiter "
+               "gebraucht wird."),
+    },
+    "power_watch_fault": {
+        "en": ("⚠️ {name} still draws no power: on since {since} "
+               "({minutes} min), {power} W instead of at least {threshold} "
+               "W. Please check the device (mode, thermostat, fuse)."),
+        "de": ("⚠️ {name} zieht weiter keinen Strom: seit {since} an "
+               "({minutes} min), {power} W statt mindestens {threshold} W. "
+               "Bitte das Gerät prüfen (Modus, Thermostat, Sicherung)."),
+    },
 }
 
 # How far above the standby power a finish threshold that was not chosen on
@@ -121,6 +138,26 @@ _SD_OLD_DEFAULT_FINISH_W = 3
 # alone: the old default and the current one.
 _SD_STORED_DEFAULT_FINISH_W = (
     _SD_OLD_DEFAULT_FINISH_W, DEFAULT_DEV_SD_FINISH_POWER)
+
+# "Finished" push at the real off (sd_off_power): the power must stay
+# below it this long, and the push waits at most this long after the
+# program finish. Dishwashers dry on for 13-39 min at about 3 W.
+_SD_OFF_HOLD_S = 20
+_SD_OFF_MAX_WAIT_S = 3600
+
+# Power watch (opt-in, regular devices with a power sensor): a device AURUM
+# switched on must reach max(_PW_MIN_W, _PW_SHARE x nominal) at least once
+# within _PW_GRACE_S, seen in _PW_MIN_SAMPLES readings. Once reached the
+# start is confirmed: a thermostat cycling to 0 W later never counts.
+# Measured in HELIOS on 7 heaters (583 starts): power came within 31 s,
+# cloud plugs included. One retry per incident; an incident ends when the
+# device draws power again, or after _PW_INCIDENT_S.
+_PW_GRACE_S = 180
+_PW_SHARE = 0.25
+_PW_MIN_W = 5
+_PW_MIN_SAMPLES = 2
+_PW_INCIDENT_S = 12 * 3600
+_PW_RETRY_REASON = "power_watch_retry"
 
 # Start reserve of a program that has just started (see
 # _sd_start_reserve_w): held for at most this long after the start ...
@@ -307,6 +344,15 @@ class DeviceManager:
             "sd_finish_power": sd_finish,
             "sd_finish_time": cfg.get("sd_finish_time", 600),
             "sd_min_runtime": cfg.get("sd_min_runtime", 300),
+            # Power below which the machine is really off. Above 0 (and
+            # with a power sensor) the "finished" push is held back from
+            # the program finish until then (_sd_check_finished_push).
+            "sd_off_power": float(cfg.get("sd_off_power") or 0),
+            # The held-back push: program finish time, runtime, reason.
+            "sd_notify_since": None,
+            "sd_notify_runtime_s": None,
+            "sd_notify_reason": None,
+            "_sd_off_below_since": None,
             "sd_detected_at": None,
             "sd_waiting_since": None,
             "sd_running_since": None,
@@ -357,6 +403,18 @@ class DeviceManager:
             "_reserve_since": None,         # First cycle of the current claim
             "_reserve_last": None,          # Last reserving cycle
             "_reserve_lapsed_at": None,     # When the claim lapsed
+
+            # Power watch (_power_watch). _pw_since: when AURUM switched
+            # the device on and the start is not confirmed yet (None: not
+            # watching).
+            "power_watch": bool(cfg.get("power_watch", False)),
+            "_pw_since": None,
+            "_pw_samples": 0,
+            "_pw_fault": False,
+            "_pw_incident_since": None,
+            "_pw_notified": False,
+            "_pw_retry_done": False,
+            "_pw_retry_pending": False,
 
             # Manual override
             "managed_on": False,
@@ -579,6 +637,8 @@ class DeviceManager:
                 dev["_cached_on"] = False
                 dev["_pending_off"] = None
                 self._restart_sd_timers(dev)
+                # Nobody saw the start: the power watch has no verdict.
+                dev["_pw_since"] = None
                 dev["excess_since"] = None
                 dev["_excess_deficit_since"] = None
                 dev["_soc_grid_deficit_since"] = None
@@ -612,6 +672,12 @@ class DeviceManager:
             dev["_start_unconfirmed"] = False
             actual_power, power_known = (
                 self._read_device_power(dev) if was_on else (0, True))
+            if not was_on:
+                # Seen off: the start the power watch waited for is over.
+                dev["_pw_since"] = None
+            if dev["startup_detection"]:
+                self._sd_check_finished_push(
+                    dev, now, actual_power, power_known)
 
             # Accumulate runtime + energy (SD: only count RUNNING state)
             if was_on:
@@ -660,6 +726,8 @@ class DeviceManager:
             if self._is_manual_override(dev):
                 # Release timers start over after the override.
                 dev["_pv_gate_low_since"] = None
+                # The user's device now: no verdict, no retry.
+                dev["_pw_since"] = None
                 if was_on:
                     dev["_pending_off"] = None
                     if dev["on_since"] is None:
@@ -770,6 +838,11 @@ class DeviceManager:
             soc_threshold = dev["soc_threshold"]
 
             if was_on:
+                if self._power_watch(dev, now, actual_power, power_known,
+                                     excess, battery_soc):
+                    # Switched off for its one retry.
+                    dev["_pending_off"] = None
+                    continue
                 devices_on += 1
                 if self._surplus_blind and not dev["managed_on"]:
                     # Started by the user: with the meter down there is no
@@ -1501,7 +1574,10 @@ class DeviceManager:
             elapsed = self._sd_start_seen(dev, actual_power, now)
             if elapsed is None:
                 return False, 0
-            # Program start detected!
+            # Program start detected! A finish still held back is sent
+            # first: this program's pushes would come before it otherwise.
+            self._sd_check_finished_push(
+                dev, now, actual_power, power_known, new_run=True)
             self.hass.log(
                 f"AURUM SD [{dev['name']}]: Program detected "
                 f"({actual_power:.0f}W for {elapsed:.0f}s)")
@@ -1708,10 +1784,16 @@ class DeviceManager:
                     else None)
                 dev["on_since"] = None
                 dev["_runtime_tick"] = None
-                self._notify(
-                    self._t("sd_finished", name=dev['name'],
-                            minutes=runtime_min, reason=reason),
-                    tag=f"aurum_sd_{dev['name']}")
+                run_total_s = runtime_s if run_s is None else run_s
+                if dev["sd_off_power"] > 0 and dev.get("power_entity"):
+                    # Some machines dry on at a few watts: report the
+                    # finish when the machine is really off.
+                    dev["sd_notify_since"] = now
+                    dev["sd_notify_runtime_s"] = run_total_s
+                    dev["sd_notify_reason"] = reason
+                    dev["_sd_off_below_since"] = None
+                else:
+                    self._sd_send_finished(dev, run_total_s, reason)
                 self._reset_muss_heute(dev)
                 return False, 0
 
@@ -2154,6 +2236,9 @@ class DeviceManager:
         # run, now that the release is executed without a deficit.
         dev["_pv_gate_low_since"] = None
         dev["_switch_times"].append(now)
+        if self._pw_applies(dev):
+            dev["_pw_since"] = now
+            dev["_pw_samples"] = 0
         self._log_action(dev, "ON", excess, soc, reason)
 
     def _turn_off(self, dev, now, excess, soc, reason):
@@ -2330,6 +2415,8 @@ class DeviceManager:
                 # The surplus would start it, but a program that has just
                 # started still needs it for its heating.
                 "start_reserve_hold": dev["_start_reserve_hold"],
+                # None: no power watch; else checking / ok / no_power.
+                "power_watch": self._pw_status(dev),
             })
 
         shared["device_states"] = device_states
@@ -2345,6 +2432,148 @@ class DeviceManager:
             and self._is_device_on(d)
             for d in self.devices
         )
+
+    # ══════════════════════════════════════════════════════════════
+    #  "FINISHED" PUSH AT THE REAL OFF (sd_off_power)
+    # ══════════════════════════════════════════════════════════════
+
+    def _sd_send_finished(self, dev, runtime_s, reason):
+        self._notify(
+            self._t("sd_finished", name=dev["name"],
+                    minutes=int(runtime_s / 60), reason=reason),
+            tag=f"aurum_sd_{dev['name']}")
+
+    def _sd_check_finished_push(self, dev, now, actual_power, power_known,
+                                new_run=False):
+        """Send a held-back "finished" push once the machine is off.
+
+        Sent when the power has stayed below sd_off_power for
+        _SD_OFF_HOLD_S (the runtime in the push then runs up to that
+        moment), after _SD_OFF_MAX_WAIT_S at the latest, and at once when
+        the next program starts. A missing reading does not count as off.
+        """
+        since = dev.get("sd_notify_since")
+        if since is None:
+            return
+        age_s = (now - since).total_seconds()
+        runtime_s = dev.get("sd_notify_runtime_s") or 0
+        cause = None
+        if new_run or dev["sd_state"] not in ("", SD_STATE_STANDBY):
+            cause = "next program"
+        elif age_s >= _SD_OFF_MAX_WAIT_S:
+            cause = "wait time over"
+        elif power_known and actual_power < dev["sd_off_power"]:
+            below = dev.get("_sd_off_below_since")
+            if below is None:
+                below = dev["_sd_off_below_since"] = now
+            if (now - below).total_seconds() >= _SD_OFF_HOLD_S:
+                cause = "off"
+                runtime_s += (below - since).total_seconds()
+        else:
+            dev["_sd_off_below_since"] = None
+        if cause is None:
+            return
+        reason = dev.get("sd_notify_reason") or "smart_finish"
+        dev["sd_notify_since"] = None
+        dev["sd_notify_runtime_s"] = None
+        dev["sd_notify_reason"] = None
+        dev["_sd_off_below_since"] = None
+        self.hass.log(
+            f"AURUM SD [{dev['name']}]: finished push ({cause}, "
+            f"{age_s / 60:.0f} min after the program finish)")
+        self._sd_send_finished(dev, runtime_s, reason)
+
+    # ══════════════════════════════════════════════════════════════
+    #  POWER WATCH (opt-in)
+    # ══════════════════════════════════════════════════════════════
+
+    @staticmethod
+    def _pw_applies(dev):
+        """Only for regular devices with a power sensor: a machine under
+        startup detection rightly draws standby power while it waits."""
+        return bool(dev.get("power_watch") and dev.get("power_entity")
+                    and not dev.get("startup_detection"))
+
+    @staticmethod
+    def _pw_threshold_w(dev):
+        return max(_PW_MIN_W, _PW_SHARE * dev["nominal_power"])
+
+    def _pw_status(self, dev):
+        if not self._pw_applies(dev):
+            return None
+        if dev["_pw_fault"]:
+            return "no_power"
+        if dev["_pw_since"] is not None:
+            return "checking"
+        return "ok"
+
+    @staticmethod
+    def _pw_close_incident(dev):
+        dev["_pw_fault"] = False
+        dev["_pw_incident_since"] = None
+        dev["_pw_notified"] = False
+        dev["_pw_retry_done"] = False
+        dev["_pw_retry_pending"] = False
+
+    def _power_watch(self, dev, now, actual_power, power_known, excess,
+                     battery_soc):
+        """Check that a device AURUM switched on draws power.
+
+        Returns True when it has just switched the device off for its one
+        retry (the normal logic switches it on again after min_off_time
+        if it is still wanted). A missing reading gives no verdict.
+        """
+        if not self._pw_applies(dev):
+            return False
+        incident = dev["_pw_incident_since"]
+        if (incident is not None
+                and (now - incident).total_seconds() >= _PW_INCIDENT_S):
+            self._pw_close_incident(dev)
+        since = dev["_pw_since"]
+        if since is None or not power_known:
+            return False
+        threshold = self._pw_threshold_w(dev)
+        if actual_power >= threshold:
+            dev["_pw_since"] = None
+            if dev["_pw_incident_since"] is not None:
+                self.hass.log(
+                    f"AURUM power watch [{dev['name']}]: draws power again "
+                    f"({actual_power:.0f} W)")
+                self._pw_close_incident(dev)
+            return False
+        dev["_pw_samples"] += 1
+        elapsed = (now - since).total_seconds()
+        if elapsed < _PW_GRACE_S or dev["_pw_samples"] < _PW_MIN_SAMPLES:
+            return False
+
+        # The start did not take: judged, until AURUM switches it on again.
+        dev["_pw_since"] = None
+        dev["_pw_fault"] = True
+        after_retry = dev["_pw_retry_pending"]
+        dev["_pw_retry_pending"] = False
+        if dev["_pw_incident_since"] is None:
+            dev["_pw_incident_since"] = now
+        will_retry = not dev["_pw_retry_done"]
+        _LOGGER.warning(
+            "AURUM power watch: %s on for %.0f s, %.0f W < %.0f W%s",
+            dev["name"], elapsed, actual_power, threshold,
+            " (after the retry)" if after_retry else "")
+        if not dev["_pw_notified"] or after_retry:
+            dev["_pw_notified"] = True
+            self._notify(
+                self._t("power_watch_retry" if will_retry
+                        else "power_watch_fault",
+                        name=dev["name"], since=since.strftime("%H:%M"),
+                        minutes=max(1, round(elapsed / 60)),
+                        power=f"{actual_power:.0f}",
+                        threshold=f"{threshold:.0f}"),
+                tag=f"aurum_power_watch_{dev['slug']}")
+        if not will_retry:
+            return False
+        dev["_pw_retry_done"] = True
+        dev["_pw_retry_pending"] = True
+        self._turn_off(dev, now, excess, battery_soc, _PW_RETRY_REASON)
+        return True
 
     def _is_manual_override(self, dev):
         """Check if manual override is active for this device.

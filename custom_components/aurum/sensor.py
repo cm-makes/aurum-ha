@@ -251,6 +251,8 @@ class AurumDeviceStatusSensor(CoordinatorEntity, SensorEntity):
                 attrs = {
                     "scheduling_reason": ds.get("scheduling_reason"),
                 }
+                if ds.get("power_watch"):
+                    attrs["power_watch"] = ds["power_watch"]
                 # Add pricing info for price-aware devices
                 if ds.get("price_mode") in (
                         PRICE_MODE_CHEAP_GRID, PRICE_MODE_CHEAP_GRID_SOC):

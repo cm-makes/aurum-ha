@@ -86,6 +86,8 @@ from .const import (
     CONF_DEV_SD_FINISH_POWER,
     CONF_DEV_SD_FINISH_TIME,
     CONF_DEV_SD_MAX_RUNTIME,
+    CONF_DEV_SD_OFF_POWER,
+    CONF_DEV_POWER_WATCH,
     DEFAULT_BATTERY_CAPACITY_WH,
     DEFAULT_TARGET_SOC,
     DEFAULT_MIN_SOC,
@@ -105,6 +107,7 @@ from .const import (
     DEFAULT_DEV_SD_STANDBY_POWER,
     DEFAULT_DEV_SD_FINISH_POWER,
     DEFAULT_DEV_SD_FINISH_TIME,
+    DEFAULT_DEV_SD_OFF_POWER,
     DEFAULT_DEV_SD_MAX_RUNTIME,
 )
 
@@ -371,6 +374,13 @@ def _schema_add_device(defaults: dict | None = None) -> vol.Schema:
             unit_of_measurement="s",
             mode=selector.NumberSelectorMode.BOX)),
         vol.Optional(
+            CONF_DEV_SD_OFF_POWER,
+            default=d.get(CONF_DEV_SD_OFF_POWER, DEFAULT_DEV_SD_OFF_POWER),
+        ): selector.NumberSelector(selector.NumberSelectorConfig(
+            min=0, max=50, step=0.5,
+            unit_of_measurement="W",
+            mode=selector.NumberSelectorMode.BOX)),
+        vol.Optional(
             CONF_DEV_SD_DETECTION_TIME,
             default=d.get(CONF_DEV_SD_DETECTION_TIME,
                           DEFAULT_DEV_SD_DETECTION_TIME),
@@ -406,6 +416,10 @@ def _schema_add_device(defaults: dict | None = None) -> vol.Schema:
         vol.Optional(
             CONF_DEV_INTERRUPTIBLE,
             default=d.get(CONF_DEV_INTERRUPTIBLE, True),
+        ): selector.BooleanSelector(),
+        vol.Optional(
+            CONF_DEV_POWER_WATCH,
+            default=d.get(CONF_DEV_POWER_WATCH, False),
         ): selector.BooleanSelector(),
         # Note: manual_override and muss_heute are now auto-created as
         # switch entities (switch.aurum_{slug}_override / _muss_heute).

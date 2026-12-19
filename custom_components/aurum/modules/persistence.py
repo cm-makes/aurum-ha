@@ -24,6 +24,9 @@ _DATETIME_FIELDS = (
     # When muss_heute was armed: the deadline is the first HH:MM after it.
     # Without it, a restart re-anchored the deadline to the restart time.
     "_mh_since",
+    # A "finished" push held back until the machine is really off: sent
+    # after the restart instead of lost.
+    "sd_notify_since",
 )
 
 # Fields that are simple values (save/restore as-is)
@@ -47,6 +50,8 @@ _VALUE_FIELDS = (
     # the band and a tank cooling from 55 to 53 was heated again at once.
     # Not zeroed at a day rollover: it follows the sensor, not the day.
     "_cond_latch",
+    "sd_notify_runtime_s",
+    "sd_notify_reason",
 )
 
 

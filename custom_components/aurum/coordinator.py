@@ -100,6 +100,9 @@ class AurumCoordinator(DataUpdateCoordinator):
     # The check for configured entities that no longer exist waits for
     # Home Assistant to be running, at most this long after cycle 1.
     ENTITY_CHECK_MAX_WAIT_S = 3600
+    # System clock vs Home Assistant's time zone: a difference this large
+    # is a time zone mismatch, not a slow cycle.
+    TZ_TOLERANCE_S = 300
 
     def __init__(self, hass: HomeAssistant, config_entry: ConfigEntry):
         """Initialize coordinator and all modules."""
@@ -409,6 +412,9 @@ class AurumCoordinator(DataUpdateCoordinator):
                 wanted[issue_id] = (
                     f"input_{fault['status']}",
                     {"entity": fault["entity"] or "?"})
+            tz_issue = self._timezone_mismatch(now)
+            if tz_issue:
+                wanted["timezone_mismatch"] = ("timezone_mismatch", tz_issue)
             if missing:
                 # The placeholder is not translated by HA: AURUM writes
                 # the field labels in the HA language.
@@ -435,6 +441,31 @@ class AurumCoordinator(DataUpdateCoordinator):
                 self._issues[issue_id] = key
         except Exception as e:  # noqa: BLE001 – issues are best effort
             _LOGGER.debug("AURUM repair issue update failed: %s", e)
+
+    def _timezone_mismatch(self, now):
+        """Placeholders for the timezone issue, or None.
+
+        AURUM's clock is the system's local time (datetime.now()); deadlines,
+        cheap periods and day resets read it. A container without TZ runs
+        on UTC while Home Assistant shows its own time zone, and every time
+        of day is then off by hours. The difference is rounded to a quarter
+        of an hour, so the placeholders (and the issue) don't change every
+        cycle.
+        """
+        try:
+            from homeassistant.util import dt as dt_util
+            ha_now = dt_util.now().replace(tzinfo=None)
+        except Exception:  # noqa: BLE001
+            return None
+        diff_s = (now - ha_now).total_seconds()
+        if abs(diff_s) < self.TZ_TOLERANCE_S:
+            return None
+        quarters = round(abs(diff_s) / 900)
+        sign = "+" if diff_s > 0 else "-"
+        return {
+            "difference": f"{sign}{quarters // 4}:{(quarters % 4) * 15:02d} h",
+            "time_zone": str(getattr(self.hass.config, "time_zone", "?")),
+        }
 
     def _clear_repair_issues(self):
         """Delete every repair issue this coordinator raised."""
