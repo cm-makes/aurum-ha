@@ -1,7 +1,7 @@
 """AURUM – Constants and configuration keys."""
 
 DOMAIN = "aurum"
-VERSION = "1.17.1"
+VERSION = "1.18.0"
 
 PLATFORMS = ["sensor", "binary_sensor", "number", "switch", "time"]
 
@@ -134,6 +134,12 @@ CONF_DEV_SD_STANDBY_POWER = "sd_standby_power"
 CONF_DEV_SD_FINISH_POWER = "sd_finish_power"
 CONF_DEV_SD_FINISH_TIME = "sd_finish_time"
 CONF_DEV_SD_MAX_RUNTIME = "sd_max_runtime"
+# Power below which the machine is really off (W). Above 0 the "finished"
+# push waits for it: dishwashers dry on at a few watts after the finish.
+CONF_DEV_SD_OFF_POWER = "sd_off_power"
+# Power watch (opt-in): a device AURUM switched on must reach a share of
+# its nominal power within a grace time, or AURUM reports it.
+CONF_DEV_POWER_WATCH = "power_watch"
 
 # ── Device defaults ──────────────────────────────────────────────
 DEFAULT_DEV_NOMINAL_POWER = 1000
@@ -158,6 +164,8 @@ DEFAULT_DEV_SD_STANDBY_POWER = 3
 DEFAULT_DEV_SD_FINISH_POWER = 4
 DEFAULT_DEV_SD_FINISH_TIME = 600
 DEFAULT_DEV_SD_MAX_RUNTIME = 10800
+# 0: the "finished" push is sent at the program finish (as before 1.18).
+DEFAULT_DEV_SD_OFF_POWER = 0
 
 # ── Battery modes ────────────────────────────────────────────────
 MODE_NORMAL = "normal"
