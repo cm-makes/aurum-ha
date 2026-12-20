@@ -143,8 +143,9 @@ class AurumDeviceSOCThreshold(_AurumRestoreNumber):
     def __init__(self, coordinator, entry, dev_state):
         super().__init__(coordinator)
         slug = dev_state["slug"]
+        uid = dev_state["id"]  # stable across renames
         self._dev_name = dev_state["name"]
-        self._attr_unique_id = f"{entry.entry_id}_{slug}_soc_threshold"
+        self._attr_unique_id = f"{entry.entry_id}_{uid}_soc_threshold"
         self._attr_name = f"AURUM {self._dev_name} SOC Threshold"
         self._attr_device_info = _hub_device_info(entry.entry_id)
         # Deterministic id from AURUM's slug (umlaut-safe id contract)
@@ -185,8 +186,9 @@ class AurumDevicePVPowerThreshold(_AurumRestoreNumber):
     def __init__(self, coordinator, entry, dev_state):
         super().__init__(coordinator)
         slug = dev_state["slug"]
+        uid = dev_state["id"]  # stable across renames
         self._dev_name = dev_state["name"]
-        self._attr_unique_id = f"{entry.entry_id}_{slug}_pv_power_threshold"
+        self._attr_unique_id = f"{entry.entry_id}_{uid}_pv_power_threshold"
         self._attr_name = f"AURUM {self._dev_name} PV Power Threshold"
         self._attr_device_info = _hub_device_info(entry.entry_id)
         # Deterministic id from AURUM's slug (umlaut-safe id contract)
@@ -225,8 +227,9 @@ class AurumDeviceMaxPrice(_AurumRestoreNumber):
     def __init__(self, coordinator, entry, dev_state):
         super().__init__(coordinator)
         slug = dev_state["slug"]
+        uid = dev_state["id"]  # stable across renames
         self._dev_name = dev_state["name"]
-        self._attr_unique_id = f"{entry.entry_id}_{slug}_max_price"
+        self._attr_unique_id = f"{entry.entry_id}_{uid}_max_price"
         self._attr_name = f"AURUM {self._dev_name} Max Price"
         self._attr_device_info = _hub_device_info(entry.entry_id)
         # Deterministic id from AURUM's slug (umlaut-safe id contract)

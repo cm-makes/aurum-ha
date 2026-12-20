@@ -68,7 +68,7 @@ def _entity_classes():
 
 ENTITIES = _entity_classes()
 HUB_UID = re.compile(r"^\{entry\.entry_id\}_([a-z_]+)$")
-DEVICE_UID = re.compile(r"^\{entry\.entry_id\}_\{slug\}")
+DEVICE_UID = re.compile(r"^\{entry\.entry_id\}_\{uid\}")
 
 
 def _hub_entities():
@@ -152,6 +152,19 @@ class TestHealMap:
             assert heal.get(key) == attrs["entity_id"], (cls, key)
             checked += 1
         assert checked >= 8
+
+    def test_device_unique_ids_cover_every_per_device_entity(self):
+        # The remove-device step deletes exactly these unique_ids.
+        from custom_components.aurum.const import device_unique_ids
+        uids = device_unique_ids("E", "pool")
+        templates = [attrs["_attr_unique_id"] for _, _, attrs in ENTITIES
+                     if DEVICE_UID.match(attrs["_attr_unique_id"] or "")]
+        assert len(templates) >= 8
+        for t in templates:
+            assert t.replace("{entry.entry_id}", "E").replace(
+                "{uid}", "pool") in uids, t
+        for suffix in ("override", "muss_heute", "disable"):
+            assert f"aurum_pool_{suffix}" in uids
 
 
 # ─── Panel behaviour (needs node; skipped without it) ────────────

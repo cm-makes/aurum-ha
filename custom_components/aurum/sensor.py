@@ -231,8 +231,9 @@ class AurumDeviceStatusSensor(CoordinatorEntity, SensorEntity):
     def __init__(self, coordinator, entry, dev_state):
         super().__init__(coordinator)
         slug = dev_state["slug"]
+        uid = dev_state["id"]  # stable across renames
         self._dev_name = dev_state["name"]
-        self._attr_unique_id = f"{entry.entry_id}_{slug}"
+        self._attr_unique_id = f"{entry.entry_id}_{uid}"
         self._attr_name = f"AURUM {self._dev_name}"
         self._attr_icon = _device_icon(self._dev_name)
         self._attr_device_info = _hub_device_info(entry.entry_id)
@@ -279,8 +280,9 @@ class AurumDevicePowerSensor(CoordinatorEntity, SensorEntity):
     def __init__(self, coordinator, entry, dev_state):
         super().__init__(coordinator)
         slug = dev_state["slug"]
+        uid = dev_state["id"]  # stable across renames
         self._dev_name = dev_state["name"]
-        self._attr_unique_id = f"{entry.entry_id}_{slug}_power"
+        self._attr_unique_id = f"{entry.entry_id}_{uid}_power"
         self._attr_name = f"AURUM {self._dev_name} Power"
         self._attr_icon = "mdi:flash"
         self._attr_device_info = _hub_device_info(entry.entry_id)
@@ -307,8 +309,9 @@ class AurumDeviceRuntimeSensor(CoordinatorEntity, SensorEntity):
     def __init__(self, coordinator, entry, dev_state):
         super().__init__(coordinator)
         slug = dev_state["slug"]
+        uid = dev_state["id"]  # stable across renames
         self._dev_name = dev_state["name"]
-        self._attr_unique_id = f"{entry.entry_id}_{slug}_runtime"
+        self._attr_unique_id = f"{entry.entry_id}_{uid}_runtime"
         self._attr_name = f"AURUM {self._dev_name} Runtime"
         self._attr_device_info = _hub_device_info(entry.entry_id)
         # Deterministic id (see AurumDeviceStatusSensor)
@@ -338,8 +341,9 @@ class AurumDeviceEnergySensor(CoordinatorEntity, SensorEntity):
     def __init__(self, coordinator, entry, dev_state):
         super().__init__(coordinator)
         slug = dev_state["slug"]
+        uid = dev_state["id"]  # stable across renames
         self._dev_name = dev_state["name"]
-        self._attr_unique_id = f"{entry.entry_id}_{slug}_energy"
+        self._attr_unique_id = f"{entry.entry_id}_{uid}_energy"
         self._attr_name = f"AURUM {self._dev_name} Energy Today"
         self._attr_device_info = _hub_device_info(entry.entry_id)
         # Deterministic id (see AurumDeviceStatusSensor)

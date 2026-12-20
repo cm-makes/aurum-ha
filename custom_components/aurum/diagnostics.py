@@ -141,6 +141,7 @@ async def async_get_config_entry_diagnostics(
         devices_diag.append({
             "name": dev["name"],
             "slug": slug,
+            "id": dev.get("id"),
             # Published state
             "state": published.get("state", "unknown"),
             "power_w": published.get("power", 0),

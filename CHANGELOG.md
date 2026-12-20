@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-20
+
+Renaming a device no longer starts it from scratch.
+
+### Changed
+- **Renaming a device keeps its entities.** Each device now has a fixed internal ID, and its entities and saved state are tied to that ID instead of the name. Before, a new name (*Configure → Edit device*) created a whole new set of entities: history and energy statistics stayed with the old entities, the SOC threshold, max price, PV threshold, deadline and the three switches went back to their defaults, today's runtime and energy started at 0, and the old entities were left behind as orphans. Now all of that stays with the device. The entity IDs follow the new name when AURUM reloads (`sensor.aurum_pool` becomes `sensor.aurum_garden`), and Home Assistant moves the history along. Automations and dashboards that use the old entity IDs need the new ones.
+- **Removing a device removes exactly its entities**, matched by their unique IDs, also after a rename.
+
+### Upgrade notes
+- On the first start, every existing device gets its current name's slug as ID, the key its entities already have, so no entity changes. The configuration is migrated to version 1.2 and the state file is written by ID from then on (an older file is still read).
+- Going back to 1.18 or older afterwards works as long as no device has been renamed on 1.19; today's runtime and energy then start at 0 once.
+
 ## [1.18.0] - 2026-12-19
 
 Two small everyday features: a *finished* message that waits until the machine is really off, and an optional power watch for devices that don't start. Plus a repair issue when the system clock and Home Assistant's time zone disagree.

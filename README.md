@@ -359,7 +359,7 @@ Details:
 - *Sensor timeout* applies to the grid and PV power sensors. A reading at 0 W is not age-checked, because zero-export inverters and PV at night legitimately sit at 0 W for hours, so a meter that freezes at exactly 0 W is not detected. If your meter normally updates less often than every 10 minutes (some cloud integrations), raise the timeout above its update interval, or set it to 0 to turn this check off. Otherwise surplus starts pause between updates, and when the gap is longer than *Sensor timeout* plus *Debounce OFF*, devices running on surplus are switched off and on again with every update. An unavailable sensor is always detected.
 - **System time and time zone.** AURUM reads the system clock for deadlines, *Must run today*, cheap periods and the daily reset. If it differs from Home Assistant's time zone by 5 minutes or more (typically Docker without `TZ`, which runs on UTC), a repair issue says by how much. Set the same time zone for the container or system as in Home Assistant and restart; the issue clears itself.
 - At startup AURUM waits for the grid meter and the SOC sensor, up to 5 minutes, before it controls devices.
-- After a restart, a device you switched on yourself stays yours (`manual_override`); AURUM takes over only devices it had started, or devices it has no saved state for (newly added or renamed).
+- After a restart, a device you switched on yourself stays yours (`manual_override`); AURUM takes over only devices it had started, or devices it has no saved state for (newly added).
 
 ### Manual Override vs. Manually-On
 
@@ -445,6 +445,13 @@ with *Recreate entity IDs*), does not break the panel. Leave the per-device
 entity IDs (`sensor.aurum_<device>…`, `switch.aurum_<device>_…`) as they are:
 AURUM builds them from the device name. If *Recreate entity IDs* changes them,
 AURUM renames them back on the next start.
+
+**Renaming an AURUM device** (*Configure → Edit device*, new name) keeps the
+device's entities. Its history and energy statistics, its SOC threshold, max
+price, PV threshold and deadline, its three switches and today's runtime and
+energy move to the new name, and the entity IDs change to the new name when
+AURUM reloads (`sensor.aurum_pool` becomes `sensor.aurum_garden`). Automations
+and dashboards that use the old IDs need the new ones.
 
 > The sidebar entry is sorted alphabetically — if your sidebar is long, scroll
 > down or pin it to the top via *Profile → Edit sidebar*.

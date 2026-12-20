@@ -53,10 +53,10 @@ async def async_setup_entry(
     for dev in coordinator.devices.devices:
         slug = dev["slug"]
         name = dev["name"]
-        entities.append(
-            AurumManualOverrideSwitch(coordinator, slug, name, entry_id))
-        entities.append(AurumMussHeuteSwitch(coordinator, slug, name, entry_id))
-        entities.append(AurumDisableSwitch(coordinator, slug, name, entry_id))
+        uid = dev["id"]
+        for cls in (AurumManualOverrideSwitch, AurumMussHeuteSwitch,
+                    AurumDisableSwitch):
+            entities.append(cls(coordinator, slug, name, entry_id, uid=uid))
     async_add_entities(entities)
 
 
@@ -70,13 +70,16 @@ class _AurumBaseSwitch(CoordinatorEntity, RestoreEntity, SwitchEntity):
     _attr_should_poll = False
 
     def __init__(self, coordinator, slug: str, device_name: str,
-                 suffix: str, icon: str, entry_id: str | None = None) -> None:
+                 suffix: str, icon: str, entry_id: str | None = None,
+                 uid: str | None = None) -> None:
         """Initialize switch."""
         super().__init__(coordinator)
         self._slug = slug
         self._device_name = device_name
         self._attr_is_on = False
-        self._attr_unique_id = f"aurum_{slug}_{suffix}"
+        # The device id is stable across renames (v1.19); the entity_id
+        # follows the slug and is renamed on start by the heal step.
+        self._attr_unique_id = f"aurum_{uid or slug}_{suffix}"
         lang = getattr(getattr(coordinator, "devices", None), "lang", "en")
         self._attr_name = f"{device_name} – {_switch_name(suffix, lang)}"
         self._attr_icon = icon
@@ -139,7 +142,8 @@ class AurumManualOverrideSwitch(_AurumBaseSwitch):
     """
 
     def __init__(self, coordinator, slug: str, device_name: str,
-                 entry_id: str | None = None) -> None:
+                 entry_id: str | None = None,
+                 uid: str | None = None) -> None:
         """Initialize manual override switch."""
         super().__init__(
             coordinator=coordinator,
@@ -148,6 +152,7 @@ class AurumManualOverrideSwitch(_AurumBaseSwitch):
             suffix="override",
             icon="mdi:account-lock-open",
             entry_id=entry_id,
+            uid=uid,
         )
 
 
@@ -167,7 +172,8 @@ class AurumMussHeuteSwitch(_AurumBaseSwitch):
     """
 
     def __init__(self, coordinator, slug: str, device_name: str,
-                 entry_id: str | None = None) -> None:
+                 entry_id: str | None = None,
+                 uid: str | None = None) -> None:
         """Initialize must-run-today switch."""
         super().__init__(
             coordinator=coordinator,
@@ -176,6 +182,7 @@ class AurumMussHeuteSwitch(_AurumBaseSwitch):
             suffix="muss_heute",
             icon="mdi:calendar-check",
             entry_id=entry_id,
+            uid=uid,
         )
 
 
@@ -192,7 +199,8 @@ class AurumDisableSwitch(_AurumBaseSwitch):
     """
 
     def __init__(self, coordinator, slug: str, device_name: str,
-                 entry_id: str | None = None) -> None:
+                 entry_id: str | None = None,
+                 uid: str | None = None) -> None:
         """Initialize disable switch."""
         super().__init__(
             coordinator=coordinator,
@@ -201,4 +209,5 @@ class AurumDisableSwitch(_AurumBaseSwitch):
             suffix="disable",
             icon="mdi:power-off",
             entry_id=entry_id,
+            uid=uid,
         )

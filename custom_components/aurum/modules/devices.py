@@ -12,7 +12,8 @@ Ported 1:1 from HELIOS logic (without thermal model, comfort temps, TRV).
 import logging
 from datetime import datetime, timedelta
 
-from .helpers import get_float, get_power_w, get_state_safe, slugify
+from .helpers import (
+    device_id, get_float, get_power_w, get_state_safe, slugify)
 from ..const import (
     CONF_DEVICES,
     MODE_NORMAL,
@@ -270,6 +271,8 @@ class DeviceManager:
             # Identity
             "name": name,
             "slug": slugify(name),
+            # Stable across renames: unique_ids and the state file use it.
+            "id": device_id(cfg),
 
             # Entities
             "switch_entity": cfg.get("switch_entity"),
@@ -2385,6 +2388,7 @@ class DeviceManager:
             device_states.append({
                 "name": dev["name"],
                 "slug": dev["slug"],
+                "id": dev["id"],
                 "state": state,
                 "power": round(power, 1),
                 "runtime_today_s": round(dev["runtime_today_s"]),

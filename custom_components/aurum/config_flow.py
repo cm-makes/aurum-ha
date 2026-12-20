@@ -550,6 +550,8 @@ class AurumConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """AURUM config flow – 2-step wizard."""
 
     VERSION = 1
+    # 1.2 (v1.19): every device has a stable "id" (async_migrate_entry).
+    MINOR_VERSION = 2
 
     def __init__(self):
         """Initialize flow."""
@@ -704,7 +706,9 @@ class AurumOptionsFlowHandler(config_entries.OptionsFlow):
                 # collide/overwrite the existing device's entities.
                 errors["base"] = "duplicate_device"
             else:
-                self._devices.append(user_input)
+                from .modules.helpers import assign_device_ids
+                self._devices, _ = assign_device_ids(
+                    self._devices + [user_input])
                 self._options[CONF_DEVICES] = self._devices
                 return self.async_create_entry(title="", data={
                     **self._current, **self._options,
@@ -763,11 +767,17 @@ class AurumOptionsFlowHandler(config_entries.OptionsFlow):
                 # existing slug would collide/overwrite the other device.
                 errors["base"] = "duplicate_device"
             else:
-                # Replace the device in the list
-                self._devices = [
-                    user_input if d["name"] == name else d
+                # Replace the device in the list. The form has no id
+                # field: the device keeps its id, so a rename keeps its
+                # entities, their history and today's counters.
+                from .modules.helpers import assign_device_ids
+                edited = dict(user_input)
+                if dev.get("id"):
+                    edited["id"] = dev["id"]
+                self._devices, _ = assign_device_ids([
+                    edited if d["name"] == name else d
                     for d in self._devices
-                ]
+                ])
                 self._options[CONF_DEVICES] = self._devices
                 return self.async_create_entry(title="", data={
                     **self._current, **self._options,
@@ -791,42 +801,22 @@ class AurumOptionsFlowHandler(config_entries.OptionsFlow):
             self._devices = [d for d in self._devices if d["name"] != name]
             self._options[CONF_DEVICES] = self._devices
 
-            # Clean up all HA entity registry entries for the removed device
+            # Clean up all HA entity registry entries for the removed
+            # device, matched on its exact unique_ids (stable id, v1.19):
+            # no prefix guessing, and a renamed device's entities are found
+            # whatever their entity_id is.
             if removed_dev:
                 from homeassistant.helpers import entity_registry as er
-                from .modules.helpers import slugify as _slugify
-                slug = removed_dev.get("slug") or _slugify(name)
-                # Slugs of the surviving devices (self._devices already has the
-                # removed device filtered out). Used to disambiguate prefix
-                # collisions: a slug that is a prefix of another device's slug
-                # (e.g. "washer" vs "washer_2") must NOT match the other's
-                # entities. We assign each entity to the device with the
-                # LONGEST matching slug prefix and only remove ours.
-                survivor_slugs = {
-                    _slugify(d.get(CONF_DEV_NAME, "")) for d in self._devices}
-                all_slugs = survivor_slugs | {slug}
+                from .const import device_unique_ids
+                from .modules.helpers import device_id
+                uids = device_unique_ids(
+                    self.config_entry.entry_id, device_id(removed_dev))
                 ent_reg = er.async_get(self.hass)
                 entries = er.async_entries_for_config_entry(
                     ent_reg, self.config_entry.entry_id
                 )
-                for entry in entries:
-                    object_id = entry.entity_id.split(".", 1)[-1]
-                    # Candidate owners: every slug that matches this entity's
-                    # object_id either exactly (the per-device status sensor
-                    # is object_id "aurum_{slug}" with NO suffix) or as a
-                    # bounded prefix (slug followed by "_suffix"). The
-                    # longest-match arbitration below then prevents a
-                    # prefix-slug (e.g. "washer") from claiming another
-                    # device's entities (e.g. "washer_2").
-                    candidates = [
-                        s for s in all_slugs
-                        if s and (object_id == f"aurum_{s}"
-                                  or object_id.startswith(f"aurum_{s}_"))
-                    ]
-                    if not candidates:
-                        continue
-                    owner = max(candidates, key=len)
-                    if owner == slug:
+                for entry in list(entries):
+                    if entry.unique_id in uids:
                         _LOGGER.debug(
                             "AURUM: removing entity %s (device '%s' deleted)",
                             entry.entity_id, name,

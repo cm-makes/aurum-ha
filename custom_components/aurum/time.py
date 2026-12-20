@@ -50,8 +50,9 @@ class AurumDeviceDeadline(CoordinatorEntity, TimeEntity, RestoreEntity):
     def __init__(self, coordinator, entry, dev_state):
         super().__init__(coordinator)
         slug = dev_state["slug"]
+        uid = dev_state["id"]  # stable across renames
         self._dev_name = dev_state["name"]
-        self._attr_unique_id = f"{entry.entry_id}_{slug}_deadline"
+        self._attr_unique_id = f"{entry.entry_id}_{uid}_deadline"
         self._attr_name = f"AURUM {self._dev_name} Deadline"
         self._attr_device_info = _hub_device_info(entry.entry_id)
         # Deterministic id from AURUM's slug (umlaut-safe id contract)
