@@ -1,7 +1,7 @@
 """AURUM – Constants and configuration keys."""
 
 DOMAIN = "aurum"
-VERSION = "1.18.0"
+VERSION = "1.19.0"
 
 PLATFORMS = ["sensor", "binary_sensor", "number", "switch", "time"]
 
@@ -209,3 +209,18 @@ def muss_heute_entity_id(slug: str) -> str:
 def disable_entity_id(slug: str) -> str:
     """Return the deterministic entity_id for the 'disable' (force-off) switch."""
     return f"switch.aurum_{slug}_disable"
+
+
+# ── Per-device unique_ids (keyed on the stable device id, v1.19) ──
+# Entry-scoped entities: f"{entry_id}_{device id}{suffix}".
+DEVICE_UID_SUFFIXES = (
+    "", "_power", "_runtime", "_energy", "_active", "_soc_threshold",
+    "_max_price", "_pv_power_threshold", "_deadline")
+# Switches: f"aurum_{device id}_{suffix}".
+SWITCH_UID_SUFFIXES = ("override", "muss_heute", "disable")
+
+
+def device_unique_ids(entry_id: str, uid: str) -> set[str]:
+    """Every unique_id one device's entities have."""
+    return ({f"{entry_id}_{uid}{s}" for s in DEVICE_UID_SUFFIXES}
+            | {f"aurum_{uid}_{s}" for s in SWITCH_UID_SUFFIXES})

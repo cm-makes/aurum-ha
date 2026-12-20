@@ -144,6 +144,43 @@ def slugify(name):
     return slug.strip("_")
 
 
+def device_id(cfg):
+    """Stable identity of a configured device (v1.19).
+
+    unique_ids and the state file are keyed on it, so renaming a device
+    keeps its entities, their history and today's counters. Devices from
+    before v1.19 get their slug at the time of the migration, which is
+    exactly the key their unique_ids already had. A config without an id
+    falls back to the slug, i.e. the old behaviour.
+    """
+    return cfg.get("id") or slugify(cfg.get("name", ""))
+
+
+def assign_device_ids(devices):
+    """Give every device dict without an id one; returns (list, changed).
+
+    The slug is used when no other device already holds it as id or slug,
+    otherwise the slug plus a random suffix: a device renamed from "Pool"
+    keeps id "pool", and a new device named "Pool" must not take its
+    unique_ids.
+    """
+    import uuid
+    taken = {d["id"] for d in devices if d.get("id")}
+    out, changed = [], False
+    for dev in devices:
+        if dev.get("id"):
+            out.append(dev)
+            continue
+        base = slugify(dev.get("name", "")) or "device"
+        new_id = base
+        while new_id in taken:
+            new_id = f"{base}_{uuid.uuid4().hex[:6]}"
+        taken.add(new_id)
+        out.append({**dev, "id": new_id})
+        changed = True
+    return out, changed
+
+
 class CSVLogger:
     """Buffered CSV writer with file rotation."""
 

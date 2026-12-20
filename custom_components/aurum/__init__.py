@@ -18,7 +18,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN, PLATFORMS, CONF_DEVICES, VERSION
 from .coordinator import AurumCoordinator
-from .modules.helpers import slugify
+from .modules.helpers import assign_device_ids, device_id, slugify
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -98,7 +98,7 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
     await hass.config_entries.async_reload(entry.entry_id)
 
 
-# Per-device switch unique_ids are aurum_{slug}_{suffix} (switch.py).
+# Per-device switch unique_ids are aurum_{device id}_{suffix} (switch.py).
 _SWITCH_SUFFIXES = ("override", "muss_heute", "disable")
 
 
@@ -129,7 +129,9 @@ async def _async_cleanup_orphaned_entities(
     config-flow cleanup fix was deployed.
     """
     devices = entry.options.get(CONF_DEVICES, [])
-    active_slugs = {slugify(d.get("name", "")) for d in devices}
+    # Switch unique_ids carry the device id since v1.19 (the slug before,
+    # which is the id every migrated device got).
+    active_slugs = {device_id(d) for d in devices}
 
     ent_reg = er.async_get(hass)
     entries = er.async_entries_for_config_entry(ent_reg, entry.entry_id)
@@ -169,18 +171,24 @@ async def _async_heal_entity_ids(hass: HomeAssistant, entry: ConfigEntry) -> Non
         slug = slugify(dev.get("name", ""))
         if not slug:
             continue
+        # unique_ids use the stable id, entity_ids the current slug: after
+        # a rename this moves every entity to the new name's id.
+        uid = device_id(dev)
         eid = entry.entry_id
-        expected[f"{eid}_{slug}"] = f"sensor.aurum_{slug}"
-        expected[f"{eid}_{slug}_power"] = f"sensor.aurum_{slug}_power"
-        expected[f"{eid}_{slug}_runtime"] = f"sensor.aurum_{slug}_runtime"
-        expected[f"{eid}_{slug}_energy"] = f"sensor.aurum_{slug}_energy_today"
-        expected[f"{eid}_{slug}_active"] = f"binary_sensor.aurum_{slug}_active"
-        expected[f"{eid}_{slug}_soc_threshold"] = (
+        expected[f"{eid}_{uid}"] = f"sensor.aurum_{slug}"
+        expected[f"{eid}_{uid}_power"] = f"sensor.aurum_{slug}_power"
+        expected[f"{eid}_{uid}_runtime"] = f"sensor.aurum_{slug}_runtime"
+        expected[f"{eid}_{uid}_energy"] = f"sensor.aurum_{slug}_energy_today"
+        expected[f"{eid}_{uid}_active"] = f"binary_sensor.aurum_{slug}_active"
+        expected[f"{eid}_{uid}_soc_threshold"] = (
             f"number.aurum_{slug}_soc_threshold")
-        expected[f"{eid}_{slug}_max_price"] = f"number.aurum_{slug}_max_price"
-        expected[f"{eid}_{slug}_pv_power_threshold"] = (
+        expected[f"{eid}_{uid}_max_price"] = f"number.aurum_{slug}_max_price"
+        expected[f"{eid}_{uid}_pv_power_threshold"] = (
             f"number.aurum_{slug}_pv_power_threshold")
-        expected[f"{eid}_{slug}_deadline"] = f"time.aurum_{slug}_deadline"
+        expected[f"{eid}_{uid}_deadline"] = f"time.aurum_{slug}_deadline"
+        for suffix in _SWITCH_SUFFIXES:
+            expected[f"aurum_{uid}_{suffix}"] = (
+                f"switch.aurum_{slug}_{suffix}")
 
     ent_reg = er.async_get(hass)
     for entity_entry in er.async_entries_for_config_entry(
@@ -190,16 +198,58 @@ async def _async_heal_entity_ids(hass: HomeAssistant, entry: ConfigEntry) -> Non
             continue
         if ent_reg.async_get(target) is not None:
             continue  # target taken — leave as-is rather than collide
+        old_id = entity_entry.entity_id
         try:
-            ent_reg.async_update_entity(
-                entity_entry.entity_id, new_entity_id=target)
+            ent_reg.async_update_entity(old_id, new_entity_id=target)
+            _carry_restore_state(hass, old_id, target)
             _LOGGER.info(
-                "AURUM: migrated entity_id %s -> %s",
-                entity_entry.entity_id, target)
+                "AURUM: migrated entity_id %s -> %s", old_id, target)
         except Exception as e:  # noqa: BLE001 – best-effort migration
             _LOGGER.warning(
-                "AURUM: entity_id migration failed for %s: %s",
-                entity_entry.entity_id, e)
+                "AURUM: entity_id migration failed for %s: %s", old_id, e)
+
+
+def _carry_restore_state(hass: HomeAssistant, old: str, new: str) -> None:
+    """Move the saved last state of a renamed entity to its new id.
+
+    RestoreEntity looks the last state up by entity_id. Without this a
+    rename reset the switches, the thresholds and the deadline of the
+    device to their defaults. The recorder moves history and statistics
+    by itself.
+    """
+    try:
+        from homeassistant.helpers.restore_state import async_get as rs_get
+        last = rs_get(hass).last_states
+        if old in last and new not in last:
+            last[new] = last.pop(old)
+    except Exception as e:  # noqa: BLE001 – best effort, never block setup
+        _LOGGER.debug("AURUM: restore state not moved %s -> %s: %s",
+                      old, new, e)
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Migrate old config entries.
+
+    1.1 → 1.2 (v1.19): every device gets a stable id. Existing devices
+    get their current slug, the key their unique_ids and saved state
+    already have, so nothing in the registry changes. From then on a
+    rename keeps the id, and with it the entities and their history.
+    """
+    if entry.version > 1:
+        # Written by a newer AURUM: refuse instead of guessing.
+        return False
+    if entry.version == 1 and entry.minor_version < 2:
+        updates = {}
+        for field, src in (("data", entry.data), ("options", entry.options)):
+            devices = src.get(CONF_DEVICES)
+            if devices:
+                new_devices, changed = assign_device_ids(list(devices))
+                if changed:
+                    updates[field] = {**src, CONF_DEVICES: new_devices}
+        hass.config_entries.async_update_entry(
+            entry, **updates, minor_version=2)
+        _LOGGER.info("AURUM: config entry migrated to 1.2 (device ids)")
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

@@ -76,6 +76,7 @@ def initial_device_states(devices):
         {
             "name": dev["name"],
             "slug": dev["slug"],
+            "id": dev["id"],
             "state": "off",
             "power": 0,
             "runtime_today_s": round(dev.get("runtime_today_s", 0)),

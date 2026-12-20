@@ -54,6 +54,32 @@ _VALUE_FIELDS = (
     "sd_notify_reason",
 )
 
+# 1.1.0 keyed each device by its name, 1.2.0 (v1.19) by its stable id.
+STATE_VERSION = "1.2.0"
+
+
+def _version(text):
+    """'1.2.0' -> (1, 2, 0); anything unreadable -> (0,)."""
+    try:
+        return tuple(int(p) for p in str(text).split("."))
+    except (TypeError, ValueError):
+        return (0,)
+
+
+def _saved_for(state, dev):
+    """The saved dict of one device, or None.
+
+    A 1.2.0 file is read by id only: a new device named like the id of a
+    renamed one ("pool") must not get that device's counters. An older
+    file is read by name, once; the next save writes it by id.
+    """
+    if _version(state.get("_meta", {}).get("version")) >= _version(
+            STATE_VERSION):
+        saved = state.get(dev.get("id"))
+    else:
+        saved = state.get(dev["name"])
+    return saved if isinstance(saved, dict) else None
+
 
 class PersistenceManager:
     """Save and restore AURUM state to JSON file."""
@@ -75,7 +101,9 @@ class PersistenceManager:
             "_meta": {
                 "saved_at": now.isoformat(),
                 "saved_date": now.strftime("%Y-%m-%d"),
-                "version": "1.1.0",
+                # 1.2.0: devices keyed by their stable id (v1.19), before
+                # by name. See _saved_for.
+                "version": STATE_VERSION,
             },
         }
 
@@ -91,7 +119,7 @@ class PersistenceManager:
             for field in _VALUE_FIELDS:
                 dev_state[field] = dev.get(field)
 
-            state[dev["name"]] = dev_state
+            state[dev["id"]] = dev_state
 
         # Save budget learned state (safety factor, weather observations, etc.)
         if budget is not None:
@@ -160,10 +188,9 @@ class PersistenceManager:
             cycle_start = _cycle_start(dev)
             dev["_last_reset"] = cycle_start
 
-            if name not in state:
+            saved = _saved_for(state, dev)
+            if saved is None:
                 continue
-
-            saved = state[name]
 
             # This device's cycle rolled over iff the save predates its
             # current boundary (day_start_hour aware).
@@ -247,7 +274,7 @@ class PersistenceManager:
                 if dev.get("on_since"):
                     dev["_runtime_tick"] = now
                 continue
-            saved = state.get(dev["name"])
+            saved = _saved_for(state, dev)
             devices._apply_switch_crosscheck(
                 dev, raw == "on", now,
                 keep_managed=isinstance(saved, dict)

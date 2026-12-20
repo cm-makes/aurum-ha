@@ -43,7 +43,7 @@ def _load_json(path: Path) -> dict:
 
 
 def _const_names(path: Path) -> set[str]:
-    """Return all top-level names assigned in const.py."""
+    """Return all top-level names assigned or defined in const.py."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     names: set[str] = set()
     for node in tree.body:
@@ -53,6 +53,8 @@ def _const_names(path: Path) -> set[str]:
                     names.add(target.id)
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             names.add(node.target.id)
+        elif isinstance(node, ast.FunctionDef):
+            names.add(node.name)
     return names
 
 
