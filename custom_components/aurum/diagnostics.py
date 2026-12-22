@@ -172,6 +172,7 @@ async def async_get_config_entry_diagnostics(
             "priority": dev.get("priority"),
             "soc_threshold_pct": dev.get("soc_threshold"),
             "interruptible": dev.get("interruptible", True),
+            "ignore_low_soc": dev.get("ignore_low_soc", False),
             "deadline": dev.get("deadline"),
             "estimated_runtime_min": dev.get("estimated_runtime"),
             "stop_after_runtime": dev.get("stop_after_runtime", False),

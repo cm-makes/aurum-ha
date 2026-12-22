@@ -1,7 +1,7 @@
 """AURUM – Constants and configuration keys."""
 
 DOMAIN = "aurum"
-VERSION = "1.19.0"
+VERSION = "1.19.1"
 
 PLATFORMS = ["sensor", "binary_sensor", "number", "switch", "time"]
 
@@ -140,6 +140,8 @@ CONF_DEV_SD_OFF_POWER = "sd_off_power"
 # Power watch (opt-in): a device AURUM switched on must reach a share of
 # its nominal power within a grace time, or AURUM reports it.
 CONF_DEV_POWER_WATCH = "power_watch"
+# Cheap-grid runs continue at the battery reserve (v1.19.1, idea: psecker).
+CONF_DEV_IGNORE_LOW_SOC = "ignore_low_soc"
 
 # ── Device defaults ──────────────────────────────────────────────
 DEFAULT_DEV_NOMINAL_POWER = 1000

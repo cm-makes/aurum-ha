@@ -411,6 +411,8 @@ class DeviceManager:
             # the device on and the start is not confirmed yet (None: not
             # watching).
             "power_watch": bool(cfg.get("power_watch", False)),
+            # Cheap-grid starts and runs continue at the battery reserve.
+            "ignore_low_soc": bool(cfg.get("ignore_low_soc", False)),
             "_pw_since": None,
             "_pw_samples": 0,
             "_pw_fault": False,
@@ -547,6 +549,11 @@ class DeviceManager:
                             battery_soc, power_known=power_known)
                     else:
                         self._restart_sd_timers(dev)
+                    continue
+                # Opted in and a cheap price applies right now: the device
+                # runs on grid, which the reserve doesn't protect against.
+                if self._reserve_exempt(dev, soc_off):
+                    self._cheap_grid_at_reserve(dev, now, excess, battery_soc)
                     continue
                 # The SD state machine is skipped this cycle: quiet and
                 # detection time must be observed again afterwards.
@@ -1214,6 +1221,56 @@ class DeviceManager:
             or battery_soc < 0
             or battery_soc >= soc_threshold
         )
+
+    def _reserve_exempt(self, dev, battery_soc):
+        """True when the battery-reserve shutoff leaves this device alone.
+
+        Opt-in per device (*Ignore battery reserve*), regular devices only
+        (a startup-detection program never starts on price by itself), and
+        only while the price grant holds: when the cheap period ends, the
+        device is stopped by the reserve like any other.
+        """
+        return bool(
+            dev.get("ignore_low_soc")
+            and not dev["startup_detection"]
+            and self._price_grant(dev, battery_soc, dev["soc_threshold"]))
+
+    def _cheap_grid_at_reserve(self, dev, now, excess, battery_soc):
+        """Cheap-grid control of an exempt device at the battery reserve.
+
+        Starts it like a price grant does (no surplus, budget or SOC
+        involved), keeps it on, and stops it once its runtime target is
+        reached or its run condition fails. Disable still wins.
+        """
+        dev["_pending_off"] = None
+        dev["_pv_gate_low_since"] = None
+        switch = self._switch_state(dev)
+        if switch is None:
+            dev["_cached_on"] = False
+            dev["_switch_recheck"] = True
+            if dev.get("_runtime_tick") or dev.get("on_since"):
+                dev["_runtime_tick"] = now
+            return
+        was_on = switch == "on"
+        dev["_cached_on"] = was_on
+        if self._is_disabled(dev):
+            if was_on:
+                self._turn_off(dev, now, excess, battery_soc,
+                               "device_disabled")
+            return
+        if was_on:
+            if dev["on_since"] is None:
+                dev["on_since"] = now
+            actual_power, _ = self._read_device_power(dev)
+            self._accumulate_runtime(dev, now, actual_power)
+            if (self._runtime_target_reached(dev)
+                    or not self._condition_met(dev)):
+                self._turn_off(dev, now, excess, battery_soc,
+                               "battery_charging")
+            return
+        if not self._start_blocked(dev, now):
+            self._turn_on(dev, now, excess, battery_soc,
+                          SCHED_REASON_CHEAP_GRID)
 
     def _pv_gate_ok(self, dev, battery_soc, soc_threshold):
         """True when the raw-PV gate is satisfied for this device.
@@ -2421,6 +2478,7 @@ class DeviceManager:
                 "start_reserve_hold": dev["_start_reserve_hold"],
                 # None: no power watch; else checking / ok / no_power.
                 "power_watch": self._pw_status(dev),
+                "ignore_low_soc": dev["ignore_low_soc"],
             })
 
         shared["device_states"] = device_states

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.19.1] - 2026-12-22
+
+### Added
+- **Ignore battery reserve** (new device setting, off by default). At the *Battery reserve* AURUM switches every device off, also a *Solar + cheap grid* device in the middle of a cheap-tariff window, although that run takes grid power, not battery. With the option on, such a device starts and keeps running at the reserve while a cheap price applies, and is switched off as before once the cheap period ends. Its runtime target, run condition, *Min off time* and the *Disable* switch still apply. It doesn't apply to startup-detection devices or to the SOC-gated mode, whose price start needs the battery above the device's threshold anyway. Diagnostics show the setting. Idea and first implementation by @psecker (#25), who found it with a pool pump in a night tariff.
+
 ## [1.19.0] - 2026-12-20
 
 Renaming a device no longer starts it from scratch.
