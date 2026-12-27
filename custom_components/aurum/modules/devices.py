@@ -12,6 +12,7 @@ Ported 1:1 from HELIOS logic (without thermal model, comfort temps, TRV).
 import logging
 from datetime import datetime, timedelta
 
+from . import program_learning
 from .helpers import (
     device_id, get_float, get_power_w, get_state_safe, slugify)
 from ..const import (
@@ -362,7 +363,13 @@ class DeviceManager:
             "sd_lockout_until": None,
             "sd_power_above_since": None,
             "sd_power_below_since": None,
-            "sd_power_samples": [],
+            # Program learning (program_learning.py): the finished runs,
+            # the run being recorded, whether the end of the last one is
+            # still open (sd_off_power), and why the last was not learned.
+            "sd_learned_runs": [],
+            "sd_learn_run": None,
+            "sd_learn_open": None,
+            "sd_learn_skip": None,
             # Runtime counted for the current program, as in runtime_today_s
             # (the 'finished' push reports it). None: not tracked (a run
             # restored from an older state file); the push then falls back
@@ -514,6 +521,10 @@ class DeviceManager:
         # start of this cycle (a start in this cycle is newly_allocated),
         # and also at the battery reserve, so a peak is seen there too.
         self._update_sd_start_reserves(now)
+
+        # Record running programs here, before any branch: at the battery
+        # reserve and under the override they are to be learned too.
+        self._observe_programs(now)
 
         # ── Emergency: battery charging → turn off everything ────
         if battery_mode == MODE_CHARGING:
@@ -1705,7 +1716,6 @@ class DeviceManager:
                 dev["sd_state"] = SD_STATE_RUNNING
                 dev["sd_running_since"] = now
                 dev["sd_run_runtime_s"] = 0
-                dev["sd_power_samples"] = []
                 dev["sd_lockout_until"] = now + timedelta(
                     seconds=dev["sd_max_runtime"])
                 dev["excess_since"] = None
@@ -1737,7 +1747,6 @@ class DeviceManager:
                 dev["sd_state"] = SD_STATE_RUNNING
                 dev["sd_running_since"] = now
                 dev["sd_run_runtime_s"] = 0
-                dev["sd_power_samples"] = []
                 dev["sd_lockout_until"] = now + timedelta(
                     seconds=dev["sd_max_runtime"])
                 dev["excess_since"] = None
@@ -1777,10 +1786,6 @@ class DeviceManager:
 
         # ── RUNNING: Program active (lockout) ────────────────────
         if sd_state == SD_STATE_RUNNING:
-            # Collect power sample
-            if power_known and actual_power > dev["sd_standby_power"]:
-                dev["sd_power_samples"].append(actual_power)
-
             running_since = dev["sd_running_since"]
             runtime_s = (
                 (now - running_since).total_seconds()
@@ -1824,6 +1829,7 @@ class DeviceManager:
                     f"({reason}, {actual_power:.0f}W, "
                     f"{runtime_min}min)")
                 quiet_since = dev.get("sd_power_below_since")
+                self._learn_program(dev, reason)
                 self._sd_reset(dev)
                 # Only a max_runtime finish can leave the program running.
                 # A smart finish has already seen sd_finish_time at standby,
@@ -1931,7 +1937,6 @@ class DeviceManager:
         dev["sd_waiting_since"] = None
         dev["sd_running_since"] = now
         dev["sd_run_runtime_s"] = 0
-        dev["sd_power_samples"] = []
         dev["sd_lockout_until"] = now + timedelta(
             seconds=dev["sd_max_runtime"])
         dev["sd_power_above_since"] = None
@@ -2004,8 +2009,43 @@ class DeviceManager:
         dev["sd_power_below_since"] = None
         dev["sd_running_since"] = None
         dev["sd_run_runtime_s"] = None
-        dev["sd_power_samples"] = []
         dev["force_started"] = False
+
+    def _learn_max_gap_s(self):
+        """Readings further apart than this leave time unobserved. The
+        devices are read every second update cycle; one may be missed."""
+        return max(program_learning.MIN_MAX_GAP_S,
+                   4 * (self.config.get("update_interval") or 0))
+
+    def _observe_programs(self, now):
+        """Record this cycle's power of every running program."""
+        for dev in self.devices:
+            if not program_learning.applies(dev):
+                continue
+            if dev["sd_state"] != SD_STATE_RUNNING:
+                dev["sd_learn_run"] = None
+                continue
+            switch = self._switch_state(dev)
+            on = None if switch is None else switch == "on"
+            watts, known = self._read_device_power(dev)
+            program_learning.observe(
+                dev, now, on, watts if known else None,
+                self._learn_max_gap_s())
+
+    def _learn_program(self, dev, reason):
+        """A program has finished: learn its duration, energy and shape."""
+        if not program_learning.applies(dev):
+            return
+        run = program_learning.finish(dev, reason)
+        if run is None:
+            self.hass.log(
+                f"AURUM SD [{dev['name']}]: program not learned "
+                f"({dev['sd_learn_skip']})")
+            return
+        self.hass.log(
+            f"AURUM SD [{dev['name']}]: program learned "
+            f"({run['min']:.0f} min, {run['wh']} Wh, "
+            f"{len(dev['sd_learned_runs'])} runs)")
 
     def _update_sd_start_reserves(self, now):
         """Refresh each program's start reserve for this cycle, clear last
@@ -2327,12 +2367,14 @@ class DeviceManager:
         """Check if device must start now to meet its deadline.
 
         Returns True if: time_remaining < estimated_runtime + buffer.
+        For a machine under startup detection the learned program duration
+        counts when it is longer, or when none is configured.
         If muss_heute_entity is configured, deadline only applies
         when muss_heute is ON. Without muss_heute entity, deadline
         always applies (backward compatible).
         """
         deadline_str = dev.get("deadline")
-        est_runtime = dev.get("estimated_runtime", 0)
+        est_runtime = program_learning.planned_runtime_min(dev)
         if not deadline_str or not est_runtime:
             return False
 
@@ -2479,6 +2521,8 @@ class DeviceManager:
                 # None: no power watch; else checking / ok / no_power.
                 "power_watch": self._pw_status(dev),
                 "ignore_low_soc": dev["ignore_low_soc"],
+                # None: nothing is learned for this device.
+                "program_learning": program_learning.published(dev),
             })
 
         shared["device_states"] = device_states
@@ -2531,6 +2575,11 @@ class DeviceManager:
             if (now - below).total_seconds() >= _SD_OFF_HOLD_S:
                 cause = "off"
                 runtime_s += (below - since).total_seconds()
+                if self._is_device_on(dev):
+                    # Off by itself, not because the plug was switched off.
+                    program_learning.real_off(
+                        dev, below, (below - since).total_seconds(),
+                        self._learn_max_gap_s())
         else:
             dev["_sd_off_below_since"] = None
         if cause is None:
@@ -2540,6 +2589,7 @@ class DeviceManager:
         dev["sd_notify_runtime_s"] = None
         dev["sd_notify_reason"] = None
         dev["_sd_off_below_since"] = None
+        dev["sd_learn_open"] = None
         self.hass.log(
             f"AURUM SD [{dev['name']}]: finished push ({cause}, "
             f"{age_s / 60:.0f} min after the program finish)")

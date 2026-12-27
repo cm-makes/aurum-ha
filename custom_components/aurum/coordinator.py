@@ -26,6 +26,7 @@ from .modules.pricing import PricingManager
 from .modules.advisor import AdvisorManager
 from .modules.base_load import BaseLoadSampler
 from .modules.entity_check import MissingEntityCheck, describe, format_missing
+from .modules import program_learning
 from .modules.helpers import CSVLogger, get_float
 from .modules.persistence import PersistenceManager
 
@@ -83,6 +84,8 @@ def initial_device_states(devices):
             "energy_today_wh": round(dev.get("energy_today_wh", 0.0), 1),
             "sd_state": dev.get("sd_state", ""),
             "price_mode": dev.get("price_mode", "solar_only"),
+            # The sensor platform creates the program sensor from this.
+            "program_learning": program_learning.published(dev),
         }
         for dev in devices
     ]

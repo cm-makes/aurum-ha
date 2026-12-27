@@ -20,6 +20,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN, VERSION
 from .const import override_entity_id, muss_heute_entity_id
+from .modules import program_learning
 
 
 async def async_get_config_entry_diagnostics(
@@ -176,6 +177,9 @@ async def async_get_config_entry_diagnostics(
             "deadline": dev.get("deadline"),
             "estimated_runtime_min": dev.get("estimated_runtime"),
             "stop_after_runtime": dev.get("stop_after_runtime", False),
+            # What was learned from the finished programs, run by run.
+            "program_learning": program_learning.published(dev),
+            "learned_runs": dev.get("sd_learned_runs"),
         })
 
     # ── Coordinator health ─────────────────────────────────────────

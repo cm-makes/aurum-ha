@@ -11,6 +11,8 @@ import os
 import tempfile
 from datetime import datetime, timedelta
 
+from . import program_learning
+
 _LOGGER = logging.getLogger(__name__)
 
 # Fields that are datetime objects (save as ISO string, restore as datetime)
@@ -52,6 +54,12 @@ _VALUE_FIELDS = (
     "_cond_latch",
     "sd_notify_runtime_s",
     "sd_notify_reason",
+    # Learned programs and the run being recorded (program_learning.py).
+    # Not zeroed at a day rollover.
+    "sd_learned_runs",
+    "sd_learn_run",
+    "sd_learn_open",
+    "sd_learn_skip",
 )
 
 # 1.1.0 keyed each device by its name, 1.2.0 (v1.19) by its stable id.
@@ -214,6 +222,8 @@ class PersistenceManager:
                         dev[field] = False
                     else:
                         dev[field] = saved[field]
+
+            program_learning.sanitize(dev)
 
             # Restore datetime fields
             for field in _DATETIME_FIELDS:
