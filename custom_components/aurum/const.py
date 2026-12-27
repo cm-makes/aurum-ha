@@ -1,7 +1,7 @@
 """AURUM – Constants and configuration keys."""
 
 DOMAIN = "aurum"
-VERSION = "1.19.1"
+VERSION = "1.20.0"
 
 PLATFORMS = ["sensor", "binary_sensor", "number", "switch", "time"]
 
@@ -217,7 +217,7 @@ def disable_entity_id(slug: str) -> str:
 # Entry-scoped entities: f"{entry_id}_{device id}{suffix}".
 DEVICE_UID_SUFFIXES = (
     "", "_power", "_runtime", "_energy", "_active", "_soc_threshold",
-    "_max_price", "_pv_power_threshold", "_deadline")
+    "_max_price", "_pv_power_threshold", "_deadline", "_program_duration")
 # Switches: f"aurum_{device id}_{suffix}".
 SWITCH_UID_SUFFIXES = ("override", "muss_heute", "disable")
 

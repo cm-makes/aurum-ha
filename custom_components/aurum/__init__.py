@@ -179,6 +179,8 @@ async def _async_heal_entity_ids(hass: HomeAssistant, entry: ConfigEntry) -> Non
         expected[f"{eid}_{uid}_power"] = f"sensor.aurum_{slug}_power"
         expected[f"{eid}_{uid}_runtime"] = f"sensor.aurum_{slug}_runtime"
         expected[f"{eid}_{uid}_energy"] = f"sensor.aurum_{slug}_energy_today"
+        expected[f"{eid}_{uid}_program_duration"] = (
+            f"sensor.aurum_{slug}_program_duration")
         expected[f"{eid}_{uid}_active"] = f"binary_sensor.aurum_{slug}_active"
         expected[f"{eid}_{uid}_soc_threshold"] = (
             f"number.aurum_{slug}_soc_threshold")

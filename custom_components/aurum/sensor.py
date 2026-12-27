@@ -122,6 +122,9 @@ async def async_setup_entry(
             AurumDeviceRuntimeSensor(coordinator, entry, dev_state))
         entities.append(
             AurumDeviceEnergySensor(coordinator, entry, dev_state))
+        if dev_state.get("program_learning") is not None:
+            entities.append(
+                AurumProgramDurationSensor(coordinator, entry, dev_state))
 
     entities.append(AurumDeviceEnergyTotalSensor(coordinator, entry))
 
@@ -358,6 +361,46 @@ class AurumDeviceEnergySensor(CoordinatorEntity, SensorEntity):
                 self.async_write_ha_state()
                 return
         self._attr_native_value = 0
+        self.async_write_ha_state()
+
+
+class AurumProgramDurationSensor(CoordinatorEntity, SensorEntity):
+    """Learned program duration of a machine under startup detection.
+
+    Unknown until enough programs were learned; the attributes show the
+    progress and why the last program was not learned.
+    """
+
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = "min"
+    _attr_icon = "mdi:school-outline"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_suggested_display_precision = 0
+    _unrecorded_attributes = frozenset({"profile_w"})
+
+    def __init__(self, coordinator, entry, dev_state):
+        super().__init__(coordinator)
+        slug = dev_state["slug"]
+        uid = dev_state["id"]  # stable across renames
+        self._dev_name = dev_state["name"]
+        self._attr_unique_id = f"{entry.entry_id}_{uid}_program_duration"
+        self._attr_name = f"AURUM {self._dev_name} Program Duration"
+        self._attr_device_info = _hub_device_info(entry.entry_id)
+        # Deterministic id (see AurumDeviceStatusSensor)
+        self.entity_id = f"sensor.aurum_{slug}_program_duration"
+        self._apply(dev_state)
+
+    def _apply(self, dev_state):
+        learned = dict(dev_state.get("program_learning") or {})
+        self._attr_native_value = learned.pop("duration_min", None)
+        self._attr_extra_state_attributes = learned
+
+    @callback
+    def _handle_coordinator_update(self):
+        for ds in (self.coordinator.device_states or []):
+            if ds["name"] == self._dev_name:
+                self._apply(ds)
+                break
         self.async_write_ha_state()
 
 

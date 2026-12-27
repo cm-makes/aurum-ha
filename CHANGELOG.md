@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-27
+
+AURUM learns how long your machines run.
+
+### Added
+- **Learned program duration.** For machines with *Startup detection* and a power sensor, AURUM records the duration, energy and load profile (15-minute averages) of the last 10 finished programs. From the 3rd on, a new diagnostic sensor `sensor.aurum_{slug}_program_duration` shows the duration that three quarters of them did not exceed; energy, profile, number of runs and the duration planned for deadlines are attributes. AURUM can't see which program you selected, so it learns per machine, not per program. Programs that end by *Max runtime*, whose plug was switched off before AURUM saw the finish, that took less than 10 minutes or have too many missing readings are not learned; `last_run_skipped` says why. What was learned survives restarts and renaming, and is part of the diagnostics.
+
+### Changed
+- **Deadlines use the learned duration.** With *Must run today* on, a waiting program is started in time for the longer of *Estimated runtime* and the learned duration plus 15 %. A program can start earlier than before, never later. If *Estimated runtime* is empty, the deadline had no effect for such a machine; once 3 programs are learned it now starts the program in time. *Stop after runtime* still uses only the runtime you entered.
+
 ## [1.19.1] - 2026-12-22
 
 ### Added
